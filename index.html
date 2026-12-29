@@ -69,9 +69,9 @@ li button{width:auto;min-height:36px;background:none;color:var(--bad);padding:4p
 <button id="export">Excel’e aktar (CSV)</button>
 <h2>Yedek</h2>
 <p class="note">Kayıtlar yalnızca bu telefonda durur. Ara sıra yedek al.</p>
-<p class="note">Sürüm 5</p>
+<p class="note">Sürüm 6</p>
 <button id="backup">Yedek al</button>
-<label class="photo"><span>Yedekten geri yükle</span><input type="file" id="restore" accept=".json,application/json"></label>
+<label class="photo"><span>Yedekten geri yükle</span><input type="file" id="restore"></label>
 <p class="note" id="exportMsg" role="status"></p>
 </main>
 <script src="tesseract.min.js"></script>
@@ -194,12 +194,13 @@ $("file").onchange=async e=>{
  $("photoText").textContent="Başka fotoğraf seç";$("save").disabled=false;e.target.value="";
 };
 
+/* iPhone'da paylaşım menüsü, diğer cihazlarda indirme */
 async function share(name,data,type){
  const file=new File([data],name,{type});
- try{
-  if(navigator.canShare&&navigator.canShare({files:[file]}))return await navigator.share({files:[file]});
-  const a=document.createElement("a");a.href=URL.createObjectURL(file);a.download=name;a.click();
- }catch(e){if(e.name!=="AbortError")alertLine("Dosya kaydedilemedi. Tekrar dene.")}
+ const download=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(file);a.download=name;document.body.append(a);a.click();a.remove();alertLine(name+" indirildi.")};
+ const ios=/iPhone|iPad/.test(navigator.userAgent);
+ if(!ios||!navigator.canShare||!navigator.canShare({files:[file]}))return download();
+ try{await navigator.share({files:[file]})}catch(e){if(e.name!=="AbortError")download()}
 }
 $("backup").onclick=()=>share("yakit-yedek.json",JSON.stringify(rows),"application/json");
 $("restore").onchange=async e=>{
@@ -208,7 +209,7 @@ $("restore").onchange=async e=>{
   if(!Array.isArray(list)||!list.every(r=>/^r\d+$/.test(r.id)&&r.km>0&&r.lt>0&&r.tl>0&&/^\d{4}-\d\d-\d\d$/.test(r.date)))throw 0;
   const fresh=list.filter(r=>!rows.some(x=>x.id===r.id||x.km===r.km));
   for(const r of fresh)await store.add(r);
-  alertLine(fresh.length+" kayıt geri yüklendi.");
+  alertLine(fresh.length?fresh.length+" kayıt geri yüklendi.":"Yedekteki kayıtların hepsi zaten uygulamada.");
  }catch(err){alertLine("Bu dosya geri yüklenemedi. yakit-yedek.json dosyasını seç.")}
  e.target.value="";
 };
