@@ -1,0 +1,1 @@
+{"name": "Yakıt Defteri", "short_name": "Yakıt", "start_url": "./", "display": "standalone", "background_color": "#10272e", "theme_color": "#10272e", "icons": [{"src": "icon.png", "sizes": "512x512", "type": "image/png"}]}
