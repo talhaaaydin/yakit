@@ -69,6 +69,7 @@ li button{width:auto;min-height:36px;background:none;color:var(--bad);padding:4p
 <button id="export">Excel’e aktar (CSV)</button>
 <h2>Yedek</h2>
 <p class="note">Kayıtlar yalnızca bu telefonda durur. Ara sıra yedek al.</p>
+<p class="note">Sürüm 5</p>
 <button id="backup">Yedek al</button>
 <label class="photo"><span>Yedekten geri yükle</span><input type="file" id="restore" accept=".json,application/json"></label>
 <p class="note" id="exportMsg" role="status"></p>
@@ -162,7 +163,7 @@ function parseReceipt(text){
   /* toplamı litre × birim fiyat ile doğrula */
  const price=val(t.match(/[X×] *(\d{2,3}[.,]\d{2})/));
  if(lt&&price){
-  const exp=lt*price,ok=v=>v&&Math.abs(v-exp)<1;
+  const exp=lt*price,ok=v=>v&&Math.abs(v-exp)<exp*0.005;
   if(!ok(tl))tl=(t.match(/\d{1,3}(?:\.\d{3})*,\d{2}/g)||[]).map(num).find(ok)||null;
  }
  return{lt,tl,date:d?`${d[3]}-${d[2]}-${d[1]}`:null};
