@@ -69,7 +69,7 @@ li button{width:auto;min-height:36px;background:none;color:var(--bad);padding:4p
 <button id="export">Excel’e aktar (CSV)</button>
 <h2>Yedek</h2>
 <p class="note">Kayıtlar yalnızca bu telefonda durur. Ara sıra yedek al.</p>
-<p class="note">Sürüm 6</p>
+<p class="note">Sürüm 7</p>
 <button id="backup">Yedek al</button>
 <label class="photo"><span>Yedekten geri yükle</span><input type="file" id="restore"></label>
 <p class="note" id="exportMsg" role="status"></p>
@@ -155,28 +155,36 @@ const alertLine=t=>$("exportMsg").textContent=t;
 /* fiş okuma */
 function parseReceipt(text){
  const t=text.toLocaleUpperCase("tr-TR"),N="(\\d{1,3}(?:\\.\\d{3})+,\\d{2}|\\d+ ?[.,] ?\\d{2,3})";
- const val=m=>m?num(m[1].replace(/ /g,"")):null;
+const val=m=>m?num(m[1].replace(/ /g,"").replace(/[:;]/,",")):null;
  let lt=val(t.match(new RegExp(N+" *(?:LT|L[İI]TRE|L)(?![A-ZÇĞİÖŞÜ])")))||val(t.match(new RegExp("(?:L[İI]TRE|M[İI]KTAR)[^\\d\\n]*"+N)));
  let tl=null;
- for(const line of t.split("\n"))if(/TOPLAM|TUTAR/.test(line)&&!/KDV|ARA/.test(line)){const v=val(line.match(new RegExp(N+"(?!.*\\d)")));if(v)tl=v}
+ for(const line of t.split("\n"))if(/TOP|TUTAR/.test(line)&&!/KDV|ARA/.test(line)){const v=val(line.match(new RegExp(N+"(?!.*\\d)")));if(v)tl=v}
  const d=t.match(/(\d{2})[.\/-](\d{2})[.\/-](20\d{2})/);
-  /* toplamı litre × birim fiyat ile doğrula */
- const price=val(t.match(/[X×] *(\d{2,3}[.,]\d{2})/));
+ /* toplamı litre × birim fiyat ile doğrula; okunamadıysa hesapla */
+ const price=val(t.match(/(?:[X×]|\bL[TIE]\b) *[X×]? *(\d{1,3} ?[.,:;] ?\d{2,3})/));
+ let calc=false;
  if(lt&&price){
   const exp=lt*price,ok=v=>v&&Math.abs(v-exp)<exp*0.005;
   if(!ok(tl))tl=(t.match(/\d{1,3}(?:\.\d{3})*,\d{2}/g)||[]).map(num).find(ok)||null;
+  if(!tl){tl=Math.round(exp*100)/100;calc=true}
  }
- return{lt,tl,date:d?`${d[3]}-${d[2]}-${d[1]}`:null};
+ return{calc,lt,tl,date:d?`${d[3]}-${d[2]}-${d[1]}`:null};
 }
-async function shrink(file){
+/* boyut küçültme ve yumuşatma, zor fotoğraflarda ikinci şans verir */
+async function shrink(file,size,soft){
  const img=new Image(),url=URL.createObjectURL(file);
  img.src=url;await img.decode();
- const k=Math.min(1,2000/Math.max(img.width,img.height)),c=document.createElement("canvas"),x=c.getContext("2d");
- c.width=img.width*k;c.height=img.height*k;x.drawImage(img,0,0,c.width,c.height);
- const d=x.getImageData(0,0,c.width,c.height),px=d.data;
- for(let i=0;i<px.length;i+=4)px[i]=px[i+1]=px[i+2]=(px[i]*.299+px[i+1]*.587+px[i+2]*.114-127.5)*1.3+127.5;
- x.putImageData(d,0,0);
- URL.revokeObjectURL(url);return c;
+ const k=Math.min(1,size/Math.max(img.width,img.height)),c=document.createElement("canvas"),x=c.getContext("2d");
+ const w=c.width=Math.round(img.width*k),h=c.height=Math.round(img.height*k);
+ x.drawImage(img,0,0,w,h);URL.revokeObjectURL(url);
+ const d=x.getImageData(0,0,w,h),px=d.data,g=new Float32Array(w*h);
+ for(let i=0;i<g.length;i++)g[i]=px[i*4]*.299+px[i*4+1]*.587+px[i*4+2]*.114;
+ for(let y=0;y<h;y++)for(let X=0;X<w;X++){
+  const i=y*w+X;let v=g[i];
+  if(soft&&X&&y&&X<w-1&&y<h-1)v=(4*v+2*(g[i-1]+g[i+1]+g[i-w]+g[i+w])+g[i-w-1]+g[i-w+1]+g[i+w-1]+g[i+w+1])/16;
+  px[i*4]=px[i*4+1]=px[i*4+2]=(v-127.5)*1.3+127.5;
+ }
+ x.putImageData(d,0,0);return c;
 }
 let worker=null;
 $("file").onchange=async e=>{
@@ -185,11 +193,18 @@ $("file").onchange=async e=>{
  try{
   const at=n=>new URL(n,location.href).href;
   worker=worker||await Tesseract.createWorker("tur",1,{workerPath:at("worker.min.js"),corePath:at("tesseract-core-simd-lstm.wasm.js"),langPath:at(".").replace(/\/$/,""),workerBlobURL:false});
-  const r=parseReceipt((await worker.recognize(await shrink(f))).data.text);
+  const r={lt:null,tl:null,date:null,calc:false};
+  for(const[size,soft]of[[2000,false],[1300,true],[1000,true]]){
+   const n=parseReceipt((await worker.recognize(await shrink(f,size,soft))).data.text);
+   r.date=r.date||n.date;
+   const better=n.lt&&n.tl&&(!r.lt||!r.tl||(r.calc&&!n.calc));
+   if(better){r.lt=n.lt;r.tl=n.tl;r.calc=n.calc}else if(!r.lt&&!r.tl){r.lt=n.lt;r.tl=n.tl}
+   if(r.lt&&r.tl&&!r.calc&&r.date)break;
+  }
   if(r.lt)$("lt").value=String(r.lt).replace(".",",");
   if(r.tl)$("tl").value=fmt(r.tl);
   if(r.date)$("date").value=r.date;
-  say(r.lt&&r.tl?"Fiş okundu. Litre, tutar ve tarihi fişle karşılaştır.":"Fişin bir kısmı okunamadı. Boş alanları elle doldur.",!(r.lt&&r.tl));
+  say(r.calc?"Tutar litre × birim fiyattan hesaplandı. Fişle karşılaştır.":r.lt&&r.tl?"Fiş okundu. Litre, tutar ve tarihi fişle karşılaştır.":"Fişin bir kısmı okunamadı. Boş alanları elle doldur.",!(r.lt&&r.tl));
  }catch(err){say("Fiş okunamadı. Litre ve tutarı elle yaz.",true)}
  $("photoText").textContent="Başka fotoğraf seç";$("save").disabled=false;e.target.value="";
 };
